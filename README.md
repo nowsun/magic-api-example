@@ -58,6 +58,9 @@ CREATE TABLE magic_backup_record_v2 (
 CREATE TABLE magic_api_access (
     id                       bigserial PRIMARY KEY,
     tenant_id                bigint NOT NULL,
+    user_id                  bigint,
+    user_no                  varchar(64),
+    user_name                varchar(128),
     access_key_id            varchar(128) NOT NULL UNIQUE,
     access_key_secret_hash   char(64) NOT NULL,
     status                   int2 NOT NULL DEFAULT 1,
@@ -74,8 +77,8 @@ seed, enable PostgreSQL `pgcrypto`; never put a real secret in a committed SQL f
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
-INSERT INTO magic_api_access (tenant_id, access_key_id, access_key_secret_hash)
-VALUES (123456789012345, 'replace-with-access-key-id',
+INSERT INTO magic_api_access (tenant_id, user_id, user_no, user_name, access_key_id, access_key_secret_hash)
+VALUES (123456789012345, 1001, 'U001', 'example-user', 'replace-with-access-key-id',
         encode(digest('replace-with-access-key-secret', 'sha256'), 'hex'));
 ```
 
@@ -84,6 +87,14 @@ resource and backup tables, but only `SELECT` on `magic_api_access`. Use a separ
 provisioning role to create, rotate, disable, and expire tenant credentials. If
 database extensions are not permitted, have the credential provisioning service
 compute the SHA-256 hex digest before inserting.
+
+### 为已有部署补充用户信息列
+
+如果 `magic_api_access` 表已经存在，需要补齐 `user_id`、`user_no`、`user_name` 三列
+（对应令牌中的 `uid`/`uno`/`uname` claims 与脚本上下文变量 `userId`/`userNo`/`userName`）：
+
+- **PostgreSQL**：执行 `db/postgresql.sql`（含完整建表 DDL + 升级段，使用 `CREATE TABLE IF NOT EXISTS` / `ADD COLUMN IF NOT EXISTS`，可重复执行）。
+- **SQL Server**：执行 `db/sqlserver.sql`（含完整建表 DDL + 末尾升级段，使用 `OBJECT_ID` / `COL_LENGTH` 判断，可重复执行）。
 
 ### 在低代码 JavaScript 环境中生成 AccessKey ID 和 Secret
 
@@ -199,8 +210,10 @@ authentication failures.
 Serve both token issuance and APIs over HTTPS, and apply rate limits to the token
 endpoint at the gateway.
 
-For each authorized request the script context receives `tenantId`. Use it in every
-tenant-owned query and mutation, for example:
+For each authorized request the script context receives `tenantId`, plus the access
+key's bound user identity when present: `userId` (Java `long`), `userNo` and
+`userName` (strings). Use `tenantId` in every tenant-owned query and mutation, for
+example:
 
 ```javascript
 return db.select("select id, name from customer where tenant_id = ?", [tenantId]);

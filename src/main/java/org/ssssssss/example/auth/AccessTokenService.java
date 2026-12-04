@@ -16,7 +16,6 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Optional;
 
 public class AccessTokenService {
 
@@ -60,6 +59,15 @@ public class AccessTokenService {
 		Map<String, Object> claims = new LinkedHashMap<>();
 		claims.put("ak", accessKeyId);
 		claims.put("t", record.getTenantId());
+		if (record.getUserId() != null) {
+			claims.put("uid", record.getUserId());
+		}
+		if (record.getUserNo() != null) {
+			claims.put("uno", record.getUserNo());
+		}
+		if (record.getUserName() != null) {
+			claims.put("uname", record.getUserName());
+		}
 		claims.put("exp", expiresAt);
 		try {
 			String payload = Base64.getUrlEncoder().withoutPadding()
@@ -70,7 +78,7 @@ public class AccessTokenService {
 		}
 	}
 
-	public long validateToken(String token) {
+	public TokenPrincipal validateToken(String token) {
 		if (!StringUtils.hasText(token) || token.length() > MAX_TOKEN_LENGTH) {
 			throw new InvalidAccessTokenException();
 		}
@@ -98,11 +106,19 @@ public class AccessTokenService {
 					|| expiresAtClaim.asLong() <= System.currentTimeMillis() / 1000L) {
 				throw new InvalidAccessTokenException();
 			}
-			Optional<AccessKeyRepository.AccessKeyRecord> record = accessKeyRepository.findActive(accessKeyId);
-			if (!record.isPresent() || tenantId != record.get().getTenantId()) {
+			AccessKeyRepository.AccessKeyRecord record = accessKeyRepository.findActive(accessKeyId)
+					.orElseThrow(InvalidAccessTokenException::new);
+			if (tenantId != record.getTenantId()) {
 				throw new InvalidAccessTokenException();
 			}
-			return tenantId;
+			Long userId = record.getUserId();
+			if (userId != null) {
+				Long tokenUserId = optionalLongClaim(claims, "uid");
+				if (tokenUserId == null || !tokenUserId.equals(userId)) {
+					throw new InvalidAccessTokenException();
+				}
+			}
+			return new TokenPrincipal(tenantId, userId, record.getUserNo(), record.getUserName());
 		} catch (IOException | IllegalArgumentException e) {
 			throw new InvalidAccessTokenException();
 		}
@@ -114,6 +130,17 @@ public class AccessTokenService {
 			throw new InvalidAccessTokenException();
 		}
 		return value.asText();
+	}
+
+	private static Long optionalLongClaim(JsonNode claims, String name) {
+		JsonNode value = claims.get(name);
+		if (value == null || value.isNull()) {
+			return null;
+		}
+		if (!value.isIntegralNumber() || !value.canConvertToLong()) {
+			throw new InvalidAccessTokenException();
+		}
+		return value.longValue();
 	}
 
 	private String sign(String value) {
@@ -151,6 +178,39 @@ public class AccessTokenService {
 			return MessageDigest.isEqual(expectedHash, actualHash);
 		} catch (GeneralSecurityException e) {
 			throw new IllegalStateException("SHA-256 is unavailable", e);
+		}
+	}
+
+	/**
+	 * 令牌校验通过后解析出的调用方身份，最终注入到 MagicScript 脚本上下文。
+	 */
+	public static final class TokenPrincipal {
+		private final long tenantId;
+		private final Long userId;
+		private final String userNo;
+		private final String userName;
+
+		public TokenPrincipal(long tenantId, Long userId, String userNo, String userName) {
+			this.tenantId = tenantId;
+			this.userId = userId;
+			this.userNo = userNo;
+			this.userName = userName;
+		}
+
+		public long getTenantId() {
+			return tenantId;
+		}
+
+		public Long getUserId() {
+			return userId;
+		}
+
+		public String getUserNo() {
+			return userNo;
+		}
+
+		public String getUserName() {
+			return userName;
 		}
 	}
 

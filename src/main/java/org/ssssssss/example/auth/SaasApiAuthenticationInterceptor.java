@@ -31,11 +31,14 @@ public class SaasApiAuthenticationInterceptor implements HandlerInterceptor {
 		}
 		try {
 			String token = request.getHeader("token");
-			long tenantId = accessTokenService.validateToken(token);
-			if (!rateLimiter.tryAcquire(tenantId)) {
+			AccessTokenService.TokenPrincipal principal = accessTokenService.validateToken(token);
+			if (!rateLimiter.tryAcquire(principal.getTenantId())) {
 				return rateLimitReject(response);
 			}
-			request.setAttribute(SaasRequestInterceptor.TENANT_ID_VARIABLE, tenantId);
+			request.setAttribute(SaasRequestInterceptor.TENANT_ID_VARIABLE, principal.getTenantId());
+			request.setAttribute(SaasRequestInterceptor.USER_ID_VARIABLE, principal.getUserId());
+			request.setAttribute(SaasRequestInterceptor.USER_NO_VARIABLE, principal.getUserNo());
+			request.setAttribute(SaasRequestInterceptor.USER_NAME_VARIABLE, principal.getUserName());
 			return true;
 		} catch (InvalidAccessTokenException e) {
 			return reject(response);

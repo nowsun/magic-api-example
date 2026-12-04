@@ -60,6 +60,9 @@ BEGIN
     CREATE TABLE dbo.magic_api_access (
         id                     bigint         NOT NULL IDENTITY(1,1),
         tenant_id              bigint         NOT NULL,
+        user_id                bigint         NULL,
+        user_no                nvarchar(64)   NULL,
+        user_name              nvarchar(128)  NULL,
         access_key_id          nvarchar(128)  COLLATE SQL_Latin1_General_CP1_CS_AS NOT NULL,
         access_key_secret      char(64)       NULL,
         access_key_secret_hash char(64)       NOT NULL,
@@ -71,6 +74,18 @@ BEGIN
         CONSTRAINT UQ_magic_api_access_key_id UNIQUE (access_key_id)
     );
 END;
+GO
+
+-- 已部署环境的升级：若 magic_api_access 已存在但缺少用户信息列，则补齐。
+-- （新部署上面的 CREATE TABLE 已包含这些列，此段可安全重复执行。）
+IF COL_LENGTH(N'dbo.magic_api_access', N'user_id') IS NULL
+    ALTER TABLE dbo.magic_api_access ADD user_id bigint NULL;
+GO
+IF COL_LENGTH(N'dbo.magic_api_access', N'user_no') IS NULL
+    ALTER TABLE dbo.magic_api_access ADD user_no nvarchar(64) NULL;
+GO
+IF COL_LENGTH(N'dbo.magic_api_access', N'user_name') IS NULL
+    ALTER TABLE dbo.magic_api_access ADD user_name nvarchar(128) NULL;
 GO
 
 -- =====================================================================
@@ -88,7 +103,7 @@ GO
 -- CONVERT(..., 2) 输出不带 0x 前缀的十六进制；LOWER 对齐小写格式。
 -- access_key_secret_hash 存的是明文的 SHA-256 小写十六进制摘要，不存明文。
 --
--- INSERT INTO dbo.magic_api_access (tenant_id, access_key_id, access_key_secret_hash)
--- VALUES (123456789012345, 'replace-with-access-key-id',
+-- INSERT INTO dbo.magic_api_access (tenant_id, user_id, user_no, user_name, access_key_id, access_key_secret_hash)
+-- VALUES (123456789012345, 1001, 'U001', N'示例用户', 'replace-with-access-key-id',
 --         LOWER(CONVERT(varchar(64), HASHBYTES('SHA2_256', 'replace-with-access-key-secret'), 2)));
 -- GO
